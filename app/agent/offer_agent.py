@@ -57,8 +57,11 @@ async def offer_agent(state: Agentstate) -> dict:
 
     offer_search_params = state.get("offer_search_params", [])
 
+    # No criteria at all: tell the user what to add (an empty result
+    # here made the final answer "I couldn't find any relevant results",
+    # which sounded like "no data" although no search had run).
     if not offer_search_params:
-        return {"offer_results": ""}
+        offer_search_params = [{}]
     all_results = []
     searched = False
 
