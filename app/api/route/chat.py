@@ -23,8 +23,9 @@ logger = Applogger.get_loggerdata(__name__)
 async def chat(request:chatrequest,customerid : int = Depends(check_chat_rate_limit),):
     trace_id = str(uuid.uuid4())
     try :
-        # The body's customer must be the signed-in customer (JWT).
-        if request.customer_id != customerid:
+        # If the app sends a customer, it must be the signed-in customer
+        # (JWT). Not sent: the JWT's customer is used, as always.
+        if request.customer_id is not None and request.customer_id != customerid:
             logger.warning(
                 "chat_customer_mismatch trace_id=%s customer_id=%s",
                 trace_id, customerid,

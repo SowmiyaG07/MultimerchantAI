@@ -115,12 +115,84 @@ def test_other_customer_in_body_is_403_and_nothing_runs(api):
     assert api["saved"] == [] and api["cached"] == []
 
 
-def test_missing_customer_id_is_422(api):
-    response = chat({"session_id": "session-12345", "message": "hello there"})
+@pytest.mark.parametrize("missing", [{}, {"customer_id": None}, {"customer_id": ""},
+                                     {"customerId": " "}])
+def test_missing_customer_id_uses_the_jwt_customer(api, missing):
+    response = chat({**missing, "session_id": "session-12345", "message": "hello there"})
+
+    assert response.status_code == 200
+    assert api["looked_up"] == [CUSTOMER]
+    assert api["graph"].states[0]["authenticated_customer_id"] == CUSTOMER
+    assert api["saved"][0]["authenticated_customer_id"] == CUSTOMER
+
+
+@pytest.mark.parametrize("field", ["customer_id", "customerId", "CustomerId"])
+def test_every_customer_id_spelling_is_accepted(api, field):
+    response = chat({field: CUSTOMER, "message": "hello there"})
+    assert response.status_code == 200
+
+
+def test_customer_id_as_string_is_accepted(api):
+    response = chat({"customerId": str(CUSTOMER), "message": "hello there"})
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("field", ["customer_id", "customerId", "CustomerId"])
+def test_other_customer_is_403_in_every_spelling(api, field):
+    response = chat({field: OTHER_CUSTOMER, "message": "Show my redemption history"})
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "CUSTOMER_MISMATCH"
+    assert api["graph"].states == []
+
+
+@pytest.mark.parametrize("bad_customer", ["abc", 0, -5, "10572x"])
+def test_invalid_customer_id_is_422(api, bad_customer):
+    response = chat({"customer_id": bad_customer, "message": "hello there"})
     assert response.status_code == 422
 
 
-@pytest.mark.parametrize("bad_session", ["", "has space", "a:b", "x" * 101, "<script>"])
+@pytest.mark.parametrize("field", ["session_id", "sessionId", "SessionId"])
+def test_every_session_id_spelling_is_reused(api, field):
+    response = chat({"customer_id": CUSTOMER, field: "session-12345", "message": "hello there"})
+    assert response.json()["session_id"] == "session-12345"
+
+
+@pytest.mark.parametrize("blank", ["", "   ", None])
+def test_blank_session_id_starts_a_new_conversation(api, blank):
+    response = chat({"customer_id": CUSTOMER, "session_id": blank, "message": "hello there"})
+
+    assert response.status_code == 200
+    uuid.UUID(response.json()["session_id"])
+
+
+@pytest.mark.parametrize("from_field, to_field", [
+    ("from_date", "to_date"), ("fromDate", "toDate"), ("FromDate", "ToDate"),
+])
+def test_every_date_spelling_reaches_the_agents(api, from_field, to_field):
+    chat({"customer_id": CUSTOMER, from_field: "2026-10-01", to_field: "2026-10-31",
+          "message": "Show my redemption history"})
+
+    state = api["graph"].states[0]
+    assert str(state["from_date"]) == "2026-10-01"
+    assert str(state["to_date"]) == "2026-10-31"
+
+
+def test_blank_dates_are_ignored(api):
+    response = chat({"customer_id": CUSTOMER, "FromDate": "", "ToDate": "",
+                     "message": "Show my redemption history"})
+
+    assert response.status_code == 200
+    assert api["graph"].states[0]["from_date"] is None
+
+
+def test_from_after_to_is_422(api):
+    response = chat({"customer_id": CUSTOMER, "fromDate": "2026-11-01",
+                     "toDate": "2026-10-01", "message": "Show my redemption history"})
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("bad_session", ["has space", "a:b", "x" * 101, "<script>"])
 def test_invalid_session_id_is_422(api, bad_session):
     response = chat({"customer_id": CUSTOMER, "session_id": bad_session,
                      "message": "hello there"})

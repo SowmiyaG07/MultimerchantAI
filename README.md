@@ -170,13 +170,19 @@ app/
 | Method | URL | Auth | Body |
 |---|---|---|---|
 | POST | `/api/v1/auth/login` | none | `{ "email": "...", "password": "..." }` |
-| POST | `/api/v1/chat` | Bearer JWT | `{ "customer_id": ..., "session_id"?, "message": "...", "latitude"?, "longitude"?, "from_date"?, "to_date"? }` |
+| POST | `/api/v1/chat` | Bearer JWT | `{ "customer_id"?, "session_id"?, "message": "...", "latitude"?, "longitude"?, "from_date"?, "to_date"? }` |
 | GET | `/api/v1/health` | none | liveness |
 | GET | `/api/v1/health/ready` | none | SQL / Redis / LLM status |
 
 **Customer and session**
-- `customer_id` is required and **must equal the customer in the JWT**, otherwise the API returns 403
-  `CUSTOMER_MISMATCH`. The agents (for example, redemptions) always use the JWT's customer.
+- `customer_id` is optional. When it's sent, it **must equal the customer in the JWT**, otherwise
+  the API returns 403 `CUSTOMER_MISMATCH`. When it's missing or empty, the JWT's customer is used.
+  The agents (for example, redemptions) always use the JWT's customer.
+- These spellings are also accepted, as in the deployed GiftcardAgent:
+  - `customerId`, `CustomerId`;
+  - `sessionId`, `SessionId`;
+  - `fromDate`, `FromDate`, `toDate`, `ToDate`.
+- An empty `""` value counts as not sent.
 - `session_id` is optional and identifies one conversation.
   - Leave it out to start a new conversation: the server creates a UUID and returns it.
   - Send the returned value with each follow-up message.
@@ -204,7 +210,7 @@ Response:
 |---|---|
 | 401 | missing, invalid or expired token |
 | 403 | customer inactive, or `customer_id` does not match the token (`CUSTOMER_MISMATCH`) |
-| 422 | missing `customer_id` or invalid `session_id` |
+| 422 | invalid `customer_id` (not a positive number), invalid `session_id`, or `from_date` after `to_date` |
 | 404 | customer not found |
 | 429 | rate limit reached (has a `Retry-After` header) |
 | 503 | the LLM is busy (all slots taken) |
