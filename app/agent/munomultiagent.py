@@ -17,6 +17,7 @@ from app.services.history_service import load_relevant_history_from_sql
 
 from app.Query_understanding.queryexpansion import build_query_plan, history_is_sufficient, format_history_for_prompt
 from app.utilities.log import Applogger
+from app.agent.percent_parser import percent_bounds_from_message
 
 logger = Applogger.get_loggerdata(__name__)
 
@@ -218,6 +219,23 @@ async def SupervisorAgent(state: Agentstate):
                 offer_params = [
                     {"name": decision.merchant_name}
                 ]
+
+        # Small models often skip min_percent/max_percent for "20% off".
+        # Read the percentage from the message itself when no parameter
+        # has one, so the offer search still filters on it.
+        min_pct, max_pct = percent_bounds_from_message(message)
+        if min_pct is not None or max_pct is not None:
+            has_percent = any(
+                p.get("min_percent") not in (None, "")
+                or p.get("max_percent") not in (None, "")
+                for p in offer_params
+            )
+            if not has_percent:
+                if not offer_params:
+                    offer_params = [{}]
+                for p in offer_params:
+                    p["min_percent"] = min_pct
+                    p["max_percent"] = max_pct
 
     nearby_params = []
     for item in decision.nearby_search_params:
