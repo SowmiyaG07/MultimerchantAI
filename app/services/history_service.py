@@ -5,7 +5,7 @@ from app.database.database import get_connection
 from sqlalchemy import text
 
 
-def _load_history_rows(session_id: str, limit: int):
+def _load_history_rows(customer_id: int, session_id: str, limit: int):
     connection = get_connection()
 
     db = next(connection)
@@ -18,12 +18,13 @@ def _load_history_rows(session_id: str, limit: int):
                 question,
                 answer
             FROM dbo.ConversationHistory
-            WHERE session_id = :session_id
+            WHERE customer_id = :customer_id
+              AND session_id = :session_id
               AND answer IS NOT NULL
               AND status = 'success'
             ORDER BY created_at DESC
         """),
-            {"session_id": session_id, "limit": limit},
+            {"customer_id": customer_id, "session_id": session_id, "limit": limit},
         )
 
         return result.mappings().all()
@@ -120,6 +121,8 @@ async def load_relevant_history_from_sql(
     message: str,
     max_tokens: int = 1500,
     max_turns: int = 10,
+    *,
+    customer_id: int | None,
 ) -> list[dict]:
     """
     Load the latest conversation turns for a session from SQL.
@@ -133,11 +136,13 @@ async def load_relevant_history_from_sql(
     budget (about 4 characters per token) is used up.
     """
 
-    if not session_id:
+    # Both are needed: no customer means no history (fail closed).
+    if not session_id or not customer_id:
         return []
 
     rows = await asyncio.to_thread(
         _load_history_rows,
+        customer_id,
         session_id,
         max_turns,
     )

@@ -208,7 +208,13 @@ async def send_chats(customers, message):
 
             response = await client.post(
                 "/api/v1/chat",
-                json={"message": message},
+                json={
+                    "customer_id": customer_id,
+                    # The login session, so the isolation checks below
+                    # (session_id == ExternalID) stay meaningful.
+                    "session_id": customer["external_id"],
+                    "message": message,
+                },
                 headers={"Authorization": f"Bearer {token}"}
             )
 

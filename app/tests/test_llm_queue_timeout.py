@@ -151,7 +151,7 @@ async def send(users):
         async def one(cid):
             token = create_access_token({"customer_id": cid, "first_name": "T", "last_name": str(cid)})
             start = time.perf_counter()
-            r = await client.post("/api/v1/chat", json={"message": "hello there"},
+            r = await client.post("/api/v1/chat", json={"customer_id": cid, "message": "hello there"},
                                   headers={"Authorization": f"Bearer {token}"})
             return r, time.perf_counter() - start
         return await asyncio.gather(*[one(90001 + i) for i in range(users)])

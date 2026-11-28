@@ -1,0 +1,7 @@
+# Everything the app needs, plus the tools to run app/tests.
+# Install on a developer machine: pip install -r requirements-dev.txt
+# The server only needs: pip install -r requirements.txt
+-r requirements.txt
+
+# Tests (FastAPI's TestClient uses httpx, already in requirements.txt)
+pytest==9.2.0

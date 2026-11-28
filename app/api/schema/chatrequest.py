@@ -4,11 +4,14 @@ from datetime import date
 
 
 class chatrequest(BaseModel):
-    # No customer_id or session_id here: the customer comes ONLY from
-    # the JWT (dependencies.py) and the session is that customer's
-    # ExternalID (chat.py). Taking them from the request would let a
-    # caller name another customer. If an old app version still sends
-    # them, they are ignored (Pydantic's default extra="ignore").
+    # customer_id must equal the JWT's customer (chat.py returns 403
+    # otherwise); the JWT stays the only source of identity.
+    # session_id: send the one from the previous response to continue a
+    # conversation; leave it out to start a new one (server creates it).
+    customer_id : int = Field(..., gt=0)
+    session_id : str | None = Field(
+        None, min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$"
+    )
     message : str = Field(...,min_length=2,max_length=2000)
     latitude : float | None = Field (None,ge=-90,le=90)
     longitude : float | None = Field(None,ge=-180 , le = 180)
