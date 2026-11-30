@@ -1,6 +1,7 @@
 import asyncio
 
 from fastapi import APIRouter,Depends,HTTPException,status
+from sqlalchemy.exc import SQLAlchemyError
 from app.api.schema.chatrequest import chatresponse,chatrequest
 from app.services.customer_service import getcustomerid_email,getcustomerid
 import uuid
@@ -174,6 +175,22 @@ async def chat(request:chatrequest,customerid : int = Depends(check_chat_rate_li
             },
             headers={"Retry-After": str(retry_after)},
         )
+    except SQLAlchemyError as error:
+        # Database unreachable (e.g. the customer lookup above): a clear
+        # 503 the app can retry. database.py already logged the details.
+        logger.error(
+            "chat_failed reason=database_unavailable trace_id=%s customer_id=%s error=%s",
+            trace_id, customerid, type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "SERVICE_UNAVAILABLE",
+                "message": "The service is temporarily unavailable. Please try again shortly.",
+                "trace_id": trace_id,
+            },
+            headers={"Retry-After": "30"},
+        ) from None
     except Exception:
         logger.exception(
             "chat_failed trace_id=%s customer_id=%s",

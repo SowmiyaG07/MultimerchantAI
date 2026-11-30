@@ -223,7 +223,7 @@ Swagger (`/docs`) is only available when `ENABLE_API_DOCS=true`. Keep it off in 
 
 **Requirements**
 - Python 3.12
-- Microsoft ODBC Driver 18 for SQL Server
+- Microsoft ODBC Driver 17 (or 18) for SQL Server. Driver 17 is used when both are installed; set `DB_DRIVER` to choose one.
 - Redis (optional: the app works without it, with memory fallbacks)
 - Ollama, or a Gemini API key
 
@@ -238,7 +238,7 @@ pip install -r requirements-dev.txt  # + pytest, for development
 
 | Group | Variables |
 |---|---|
-| Database | `DB_SERVER`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_DRIVER` |
+| Database | `DB_SERVER`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_DRIVER` (optional, default: Driver 17, else 18), `DB_LOGIN_TIMEOUT_SECONDS` (10), `DB_QUERY_TIMEOUT_SECONDS` (30), `DB_LOCK_TIMEOUT_MS` (5000) |
 | JWT | `ISSUER_SIGNING_KEY`, `VALID_ISSUER`, `VALID_AUDIENCE`, `ALGORITHM` (HS256), `ACCESS_TOKEN_EXPIRE_MINUTES` |
 | Password check | `_CRYPTO_SECRET` |
 | LLM | `LLM_PROVIDER` (`ollama` or `gemini`), `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `OLLAMA_NUM_CTX`, `GOOGLE_API_KEY`, `GEMINI_MODEL`, `LLM_MAX_OUTPUT_TOKENS` |
@@ -252,8 +252,15 @@ pip install -r requirements-dev.txt  # + pytest, for development
 
 **Run**
 ```bash
-# development
-uvicorn app.api.main:app --reload
+# development (works with or without the SonicWall VPN) -> http://[::1]:8000/docs
+python -m app.dev_server
+
+# SonicWall VPN on a developer PC: install this ONCE per .venv, so Python,
+# pytest and the VS Code debugger (F5) use ::1 when 127.0.0.1 is blocked
+copy tools\sitecustomize.py .venv\Lib\site-packages\sitecustomize.py
+
+# development without the VPN, the plain way -> http://127.0.0.1:8000/docs
+uvicorn app.api.main:app --reload --reload-dir app
 
 # server (WEB_CONCURRENCY must match --workers)
 uvicorn app.api.main:app --host 0.0.0.0 --port 8000 --workers 2

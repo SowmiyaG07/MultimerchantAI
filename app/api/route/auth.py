@@ -7,6 +7,7 @@ import os
 from Crypto.Cipher import DES3
 from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException, status
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.jwt import create_access_token
 from app.api.schema.loginrequest import Loginrequest, Loginresponse
@@ -63,9 +64,30 @@ def _account_unavailable(status_code: int) -> HTTPException:
     return HTTPException(status_code=status_code, detail=ACCOUNT_UNAVAILABLE)
 
 
+SIGN_IN_UNAVAILABLE = {
+    "code": "SERVICE_UNAVAILABLE",
+    "message": "Sign-in is temporarily unavailable. Please try again shortly.",
+}
+
+# Seconds the app should wait before retrying after a database outage.
+SIGN_IN_RETRY_AFTER_SECONDS = 30
+
+
 @authrouter.post("/login", response_model=Loginresponse, status_code=200)
 async def loginrequest(request: Loginrequest):
-    customer = await asyncio.to_thread(getcustomerid_email, request.email)
+    try:
+        customer = await asyncio.to_thread(getcustomerid_email, request.email)
+    except SQLAlchemyError as error:
+        # Database unreachable or failing: a clear 503 the app can retry,
+        # not an unhandled 500. The full driver error is already logged
+        # once by database.py's handle_error listener.
+        logger.error("login_failed reason=database_unavailable error=%s",
+                     type(error).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=SIGN_IN_UNAVAILABLE,
+            headers={"Retry-After": str(SIGN_IN_RETRY_AFTER_SECONDS)},
+        ) from None
 
     # 1. Unknown email: same work and same answer as a wrong password.
     if customer is None:

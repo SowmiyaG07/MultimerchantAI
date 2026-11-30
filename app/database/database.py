@@ -1,5 +1,6 @@
 import os
 
+import pyodbc
 from dotenv import load_dotenv
 
 from sqlalchemy import create_engine, event
@@ -16,12 +17,51 @@ load_dotenv()
 
 logger = Applogger.get_loggerdata(__name__)
 
-
 server = os.getenv("DB_SERVER")
 database = os.getenv("DB_NAME")
 username = os.getenv("DB_USER")
 password = os.getenv("DB_PASSWORD")
-driver = os.getenv("DB_DRIVER", "ODBC Driver 18 for SQL Server")
+
+
+# Driver 17 first (what the production server has), then 18.
+ODBC_DRIVER = (os.getenv("DB_DRIVER") or "ODBC Driver 17 for SQL Server").strip()
+
+
+def _check_driver_installed(name: str, installed: list[str]) -> str:
+    """
+    Stop startup with a clear message when the driver is missing, instead
+    of every login failing later with IM002 "Data source name not found".
+    """
+    if name not in installed:
+        raise RuntimeError(
+            f"'{name}' is not installed. Install it from Microsoft (x64), "
+            "or set DB_DRIVER in .env. Installed SQL Server drivers: "
+            f"{[d for d in installed if 'SQL Server' in d]}"
+        )
+    return name
+
+
+driver = _check_driver_installed(ODBC_DRIVER, pyodbc.drivers())
+logger.info("database_driver driver=%r", driver)
+
+
+
+
+
+def _tcp_server(value: str | None) -> str | None:
+    """
+    Force TCP ("tcp:" prefix). Without it, when TCP fails the ODBC
+    driver also tries Named Pipes, which cannot work over the internet
+    (RDS): a failed login took 36 s instead of the 10 s login timeout.
+    A value that already names a protocol, an instance (host\\name) or
+    a port (host,1433) is kept as it is.
+    """
+    if not value:
+        return value
+    text = value.strip()
+    if ":" in text or "\\" in text or "," in text:
+        return text
+    return f"tcp:{text}"
 
 
 def _positive_int(name: str, default: int) -> int:
@@ -51,10 +91,14 @@ connection_url = URL.create(
     "mssql+pyodbc",
     username=username,
     password=password,
-    host=server,
+    host=_tcp_server(server),
     database=database,
     query={
         "driver": driver,
+        # Always encrypt: ODBC Driver 18 does by default, but Driver 17
+        # (the default above) would send the login and all data to RDS
+        # unencrypted.
+        "Encrypt": "yes",
         "TrustServerCertificate": "yes",
     },
 )
