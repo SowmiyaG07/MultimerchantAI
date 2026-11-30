@@ -1,21 +1,43 @@
-from pydantic import BaseModel, Field,field_validator,model_validator
+from pydantic import AliasChoices, BaseModel, Field,field_validator,model_validator
 from datetime import date
 
 
 
 class chatrequest(BaseModel):
-    # No customer_id or session_id here: the customer comes ONLY from
-    # the JWT (dependencies.py) and the session is that customer's
-    # ExternalID (chat.py). Taking them from the request would let a
-    # caller name another customer. If an old app version still sends
-    # them, they are ignored (Pydantic's default extra="ignore").
+    # The JWT is the only source of identity. customer_id is optional:
+    # when the app sends it, it must equal the JWT's customer (chat.py
+    # returns 403 otherwise); when it is missing, the JWT's customer is used.
+    # session_id: send the one from the previous response to continue a
+    # conversation; leave it out to start a new one (server creates it).
+    # Each field also accepts the camelCase / PascalCase spelling the
+    # mobile app may send (same names the deployed GiftcardAgent accepts).
+    customer_id : int | None = Field(
+        None, gt=0,
+        validation_alias=AliasChoices("customer_id", "customerId", "CustomerId"),
+    )
+    session_id : str | None = Field(
+        None, min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$",
+        validation_alias=AliasChoices("session_id", "sessionId", "SessionId"),
+    )
     message : str = Field(...,min_length=2,max_length=2000)
     latitude : float | None = Field (None,ge=-90,le=90)
     longitude : float | None = Field(None,ge=-180 , le = 180)
-    
-    from_date : date | None = None
-    to_date : date | None = None
-    
+
+    from_date : date | None = Field(
+        None, validation_alias=AliasChoices("from_date", "fromDate", "FromDate"),
+    )
+    to_date : date | None = Field(
+        None, validation_alias=AliasChoices("to_date", "toDate", "ToDate"),
+    )
+
+    @field_validator("customer_id", "session_id", mode="before")
+    @classmethod
+    def blank_to_none(cls, value):
+        # The app may send "" or null when it has no value: same as not sent.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @field_validator("from_date","to_date",mode="before")
     @classmethod
     def validatedate(cls,value):

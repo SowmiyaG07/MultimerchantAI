@@ -1,6 +1,7 @@
 import asyncio
 
 from fastapi import APIRouter,Depends,HTTPException,status
+from sqlalchemy.exc import SQLAlchemyError
 from app.api.schema.chatrequest import chatresponse,chatrequest
 from app.services.customer_service import getcustomerid_email,getcustomerid
 import uuid
@@ -9,7 +10,7 @@ from app.api.dependencies import check_chat_rate_limit
 from app.agent.munomultiagent import ollama_model
 from app.agent.graph.workflow import multiagent
 from app.services.history_service import save_conversation_to_sql
-from app.cache.redis_cache import append_conversation_to_redis
+from app.cache.redis_cache import append_conversation_to_redis, history_cache_key
 from app.utilities.log import Applogger
 from app.agent.llm_limits import LLMBusyError, LLM_QUEUE_TIMEOUT_SECONDS
 
@@ -23,8 +24,22 @@ logger = Applogger.get_loggerdata(__name__)
 async def chat(request:chatrequest,customerid : int = Depends(check_chat_rate_limit),):
     trace_id = str(uuid.uuid4())
     try :
-        
-        
+        # If the app sends a customer, it must be the signed-in customer
+        # (JWT). Not sent: the JWT's customer is used, as always.
+        if request.customer_id is not None and request.customer_id != customerid:
+            logger.warning(
+                "chat_customer_mismatch trace_id=%s customer_id=%s",
+                trace_id, customerid,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "CUSTOMER_MISMATCH",
+                    "message": "The customer in the request does not match the signed-in customer.",
+                    "trace_id": trace_id,
+                },
+            )
+
         customer = await asyncio.to_thread(getcustomerid, customerid)
         if customer is None:
                 raise HTTPException(
@@ -55,7 +70,8 @@ async def chat(request:chatrequest,customerid : int = Depends(check_chat_rate_li
                     "trace_id": trace_id,
                 },
             )
-        session_id = customer["external_id"]
+        # Continue the app's conversation, or start a new one.
+        session_id = request.session_id or str(uuid.uuid4())
         
         initial_state = {
             "message": request.message,
@@ -124,7 +140,7 @@ async def chat(request:chatrequest,customerid : int = Depends(check_chat_rate_li
             # Redis holds the history used for follow-ups: success only.
             if not errors:
                 await append_conversation_to_redis(
-                    session_id=session_id,
+                    session_id=history_cache_key(customerid, session_id),
                     question=request.message,
                     answer=answer,
                 )
@@ -159,6 +175,22 @@ async def chat(request:chatrequest,customerid : int = Depends(check_chat_rate_li
             },
             headers={"Retry-After": str(retry_after)},
         )
+    except SQLAlchemyError as error:
+        # Database unreachable (e.g. the customer lookup above): a clear
+        # 503 the app can retry. database.py already logged the details.
+        logger.error(
+            "chat_failed reason=database_unavailable trace_id=%s customer_id=%s error=%s",
+            trace_id, customerid, type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "SERVICE_UNAVAILABLE",
+                "message": "The service is temporarily unavailable. Please try again shortly.",
+                "trace_id": trace_id,
+            },
+            headers={"Retry-After": "30"},
+        ) from None
     except Exception:
         logger.exception(
             "chat_failed trace_id=%s customer_id=%s",

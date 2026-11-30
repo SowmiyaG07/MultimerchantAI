@@ -102,7 +102,7 @@ def chat(message="Tell me about Dreamland BBQ"):
         token = create_access_token({"customer_id": 90001, "first_name": "T", "last_name": "T"})
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test", timeout=30) as client:
-            return await client.post("/api/v1/chat", json={"message": message},
+            return await client.post("/api/v1/chat", json={"customer_id": 90001, "message": message},
                                      headers={"Authorization": f"Bearer {token}"})
     return asyncio.run(main())
 
@@ -174,16 +174,18 @@ def test_sql_history_loader_returns_only_success_rows():
     connection = get_connection()
     db = next(connection)
     try:
-        session_id = db.execute(text("""
-            SELECT TOP 1 session_id FROM dbo.ConversationHistory
+        row = db.execute(text("""
+            SELECT TOP 1 customer_id, session_id FROM dbo.ConversationHistory
             WHERE answer IS NOT NULL
-            GROUP BY session_id
+            GROUP BY customer_id, session_id
             ORDER BY COUNT(DISTINCT status) DESC, COUNT(*) DESC
-        """)).scalar()
+        """)).first()
+        customer_id, session_id = row if row else (None, None)
         expected = db.execute(text("""
             SELECT COUNT(*) FROM dbo.ConversationHistory
-            WHERE session_id = :s AND answer IS NOT NULL AND status = 'success'
-        """), {"s": session_id}).scalar()
+            WHERE customer_id = :c AND session_id = :s
+              AND answer IS NOT NULL AND status = 'success'
+        """), {"c": customer_id, "s": session_id}).scalar()
     finally:
         connection.close()
 
@@ -192,5 +194,6 @@ def test_sql_history_loader_returns_only_success_rows():
 
     history = asyncio.run(load_relevant_history_from_sql(
         session_id, "x", max_tokens=10**9, max_turns=10**6,
+        customer_id=customer_id,
     ))
     assert len(history) == 2 * expected      # question + answer per success row

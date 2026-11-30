@@ -326,7 +326,8 @@ def test_chat_api_returns_429_with_retry_after(monkeypatch):
 
     try:
         response = TestClient(app).post(
-            "/api/v1/chat", json={"message": "Show my redemption history"})
+            "/api/v1/chat",
+            json={"customer_id": 10572, "message": "Show my redemption history"})
     finally:
         app.dependency_overrides.clear()
 

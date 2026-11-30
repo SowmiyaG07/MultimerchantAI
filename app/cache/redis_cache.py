@@ -122,6 +122,15 @@ def _history_key(session_id: str) -> str:
     return f"chat_history:{session_id}"
 
 
+def history_cache_key(customer_id: int, session_id: str) -> str:
+    """
+    Cached history belongs to one customer AND one session, so a session
+    ID sent by another customer never reaches this customer's turns.
+    customer_id is an int (no ':'), so the key cannot be ambiguous.
+    """
+    return f"{customer_id}:{session_id}"
+
+
 def _mark_stale(session_id: str) -> None:
     if len(_stale_sessions) >= MAX_STALE_SESSIONS:
         # Very long outage: stop tracking rather than grow forever.

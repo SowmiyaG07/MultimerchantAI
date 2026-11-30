@@ -1,5 +1,14 @@
 from contextlib import asynccontextmanager
 
+from dotenv import load_dotenv
+from app.utilities.log import Applogger
+
+# Load .env and set up logging BEFORE importing the routers: they import
+# the database, LLM and Redis modules, which log at import time (for
+# example database_driver). Logged before setup(), those lines were lost.
+load_dotenv()
+Applogger.setup()
+
 from fastapi import FastAPI, APIRouter,Request
 
 from app.api.route.auth import authrouter

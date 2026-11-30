@@ -2,21 +2,20 @@
     "version": "0.2.0",
     "configurations": [
         {
+            
+
             "name": "Debug FastAPI",
             "type": "debugpy",
             "request": "launch",
-            "module": "uvicorn",
-            "args": [
-                "app.api.main:app",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                "8001"
-            ],
+            "module": "app.dev_server",
+            "args": ["8000", "--no-reload"],
             "cwd": "${workspaceFolder}",
             "console": "integratedTerminal",
-            "justMyCode": true
-        },
+            "justMyCode": true,
+            "subProcess": false
+}
+
+        ,
         {
             "name": "Debug rate limit test",
             "type": "debugpy",

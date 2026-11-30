@@ -1,5 +1,5 @@
 # Python 3.12
-# System requirement (not pip): Microsoft ODBC Driver 18 for SQL Server
+# System requirement (not pip): Microsoft ODBC Driver 17 (or 18) for SQL Server
 
 # API
 fastapi==0.152.0

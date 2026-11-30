@@ -11,7 +11,7 @@ from app.agent.llm_limits import call_llm, LLMBusyError
 
 from app.agent.models.search_params import MearchantSearchparams, OfferSearchParams, NearbySearchParams, RedemptionSearchParams
 
-from app.cache.redis_cache import load_history_from_redis, save_history_to_redis
+from app.cache.redis_cache import load_history_from_redis, save_history_to_redis, history_cache_key
 
 from app.services.history_service import load_relevant_history_from_sql
 
@@ -89,6 +89,11 @@ async def SupervisorAgent(state: Agentstate):
             "response": "Please enter a question"
         }
     session_id = state.get("session_id")
+    customer_id = state.get("authenticated_customer_id")   # from the JWT
+    cache_key = (
+        history_cache_key(customer_id, session_id)
+        if customer_id and session_id else None
+    )
     try:
         decision = await decide_supervisor(message)
     except LLMBusyError:
@@ -113,18 +118,19 @@ async def SupervisorAgent(state: Agentstate):
     history = []
 
     if decision.history_needed:
-        history = await load_history_from_redis(session_id)
+        history = await load_history_from_redis(cache_key)
 
         if not history or not history_is_sufficient(message, history):
             history = await load_relevant_history_from_sql(
                 session_id=session_id,
                 message=message,
                 max_tokens=1500,
+                customer_id=customer_id,
             )
 
         if history:
             await save_history_to_redis(
-                session_id=session_id,
+                session_id=cache_key,
                 history=history,
                 ttl_seconds=1800,
             )
